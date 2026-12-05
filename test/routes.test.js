@@ -85,3 +85,47 @@ test('сайт отдаётся на / и /index.html; других файлов
   const none = load(fakeExpress()).createApp({ cfg, service, assistant: null });
   assert.equal(none.routes.some(x => x.path === '/'), false, 'без файла сайта главная страница не регистрируется');
 });
+
+test('диагностика ассистента: два адреса, счётчики и последняя ошибка, без секретов', async () => {
+  const { makeAssistant } = require('../src/assistant');
+  let fail = false;
+  const client = { messages: { create: async () => { if (fail) throw Object.assign(new Error('Groq HTTP 429: key gsk_abcdefghij1234567890 limit'), { status: 429 }); return { content: [{ type: 'text', text: 'Здравствуйте!' }] }; } } };
+  const assistant = makeAssistant({ client, model: 'm', knowledge: '# KB\n- Телефон: +995\n' });
+  assistant.info = { provider: 'groq', model: 'openai/gpt-oss-120b', fallbackModels: ['openai/gpt-oss-20b'] };
+  await assistant.reply({ text: 'привет' }, '1.1.1.1');
+  fail = true;
+  await assert.rejects(() => assistant.reply({ text: 'расскажи про пчёл' }, '1.1.1.2'));
+  const { createApp } = load(fakeExpress());
+  const app = createApp({ cfg, service, assistant });
+  const find = (m, p) => app.routes.find(r => r.method === m && r.path === p);
+  for (const path of ['/api/assistant/health', '/api/v1/assistant/health']) {
+    const out = await run(find('GET', path).handlers, { ip: 'x' });
+    assert.equal(out.body.enabled, true);
+    assert.equal(out.body.provider, 'groq');
+    assert.equal(out.body.answered, 1);
+    assert.equal(out.body.failed, 1);
+    assert.equal(out.body.lastErrorStatus, 429);
+    assert.match(out.body.lastError, /лимит/);
+    assert.equal(JSON.stringify(out.body).includes('gsk_'), false);
+  }
+});
+
+test('диагностика без ассистента: понятная подсказка про GROQ_API_KEY', async () => {
+  const { createApp } = load(fakeExpress());
+  const app = createApp({ cfg, service, assistant: null });
+  const out = await run(app.routes.find(r => r.method === 'GET' && r.path === '/api/assistant/health').handlers, { ip: 'x' });
+  assert.equal(out.body.enabled, false);
+  assert.match(out.body.hint, /GROQ_API_KEY/);
+});
+
+test('CORS: чат и config открыты для любого адреса сайта, заказы и админка — только для своего', async () => {
+  const { createApp } = load(fakeExpress());
+  const app = createApp({ cfg: { ...cfg, allowedOrigins: ['https://shop.ge'] }, service, assistant: null });
+  const cors = app.uses[1][0];
+  const call = (path, origin) => { const headers = {}; cors({ headers: { origin }, path, method: 'POST' }, { set(h) { Object.assign(headers, h); }, sendStatus() {} }, () => {}); return headers; };
+  assert.equal(call('/api/v1/assistant', 'https://x.github.io')['Access-Control-Allow-Origin'], '*');
+  assert.equal(call('/api/v1/config', 'https://x.github.io')['Access-Control-Allow-Origin'], '*');
+  assert.equal(call('/api/v1/orders', 'https://x.github.io')['Access-Control-Allow-Origin'], undefined);
+  assert.equal(call('/api/v1/admin/orders', 'https://x.github.io')['Access-Control-Allow-Origin'], undefined);
+  assert.equal(call('/api/v1/orders', 'https://shop.ge')['Access-Control-Allow-Origin'], 'https://shop.ge');
+});

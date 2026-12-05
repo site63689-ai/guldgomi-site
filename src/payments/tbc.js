@@ -73,7 +73,7 @@ function makeTbc(cfg) {
       language: order.lang === 'ka' ? 'KA' : 'EN',
       merchantPaymentId: order.id,
       extra: order.id.slice(0, 25),
-      description: 'Guldgomi Honey'
+      description: (cfg.shopName || 'Order ' + order.id).slice(0, 30)
     };
     const res = await authed('POST', `${c.apiBase}/v1/tpay/payments`, body);
     if (!res.ok) throw new Error(`TBC create payment: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
@@ -105,7 +105,13 @@ function makeTbc(cfg) {
     return { signatureChecked: c.enforceIp, signatureOk: ipOk, paymentId: paymentId ? String(paymentId) : null, externalOrderId: null };
   }
 
-  return { name: 'tbc', enabled: c.enabled, createPayment, getStatus, parseWebhook, _mapStatus: mapStatus };
+  /** Проверка ключей без создания платежа: просто получаем токен */
+  async function checkCredentials() {
+    await getToken(true);
+    return {};
+  }
+
+  return { name: 'tbc', enabled: c.enabled, createPayment, getStatus, parseWebhook, checkCredentials, _mapStatus: mapStatus };
 }
 
 module.exports = { makeTbc };

@@ -9,6 +9,7 @@ function openDb(file) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA busy_timeout = 5000;
+    PRAGMA synchronous = FULL;
 
     CREATE TABLE IF NOT EXISTS products (
       id          INTEGER PRIMARY KEY,
@@ -65,7 +66,41 @@ function openDb(file) {
       provider   TEXT NOT NULL,
       payload    TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS order_events (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id   TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      kind       TEXT NOT NULL,
+      detail     TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_events_order ON order_events(order_id);
   `);
+
+  // Миграция: статус наличия товара (1 — в наличии, 0 — нет в наличии)
+  const pcols = db.prepare('PRAGMA table_info(products)').all().map(c => c.name);
+  if (!pcols.includes('in_stock')) db.exec('ALTER TABLE products ADD COLUMN in_stock INTEGER NOT NULL DEFAULT 1');
+
+  // Миграция существующей базы: этап выполнения заказа и данные доставки
+  const cols = db.prepare('PRAGMA table_info(orders)').all().map(c => c.name);
+  const add = (name, ddl) => { if (!cols.includes(name)) db.exec(`ALTER TABLE orders ADD COLUMN ${name} ${ddl}`); };
+  add('stage', "TEXT NOT NULL DEFAULT 'new'");   // new | confirmed | packing | shipped | delivered | cancelled
+  add('courier', 'TEXT');
+  add('tracking_code', 'TEXT');
+  add('tracking_url', 'TEXT');
+  add('delivery_note', 'TEXT');                  // заметка, которую видит покупатель
+  add('shipped_at', 'TEXT');
+  add('delivered_at', 'TEXT');
+  // Отмена и ручной возврат средств, отметка «клиент уведомлён о принятии заказа»
+  add('cancelled_at', 'TEXT');
+  add('cancelled_by', 'TEXT');                   // customer | admin
+  add('refund_state', 'TEXT');                   // NULL | pending (ожидает возврата) | done (возврат подтверждён)
+  add('refund_confirmed_at', 'TEXT');
+  add('notified_at', 'TEXT');
+  add('notified_by', 'TEXT');
+  // Старая версия хранила «доставлен/отменён» прямо в status — переносим в stage
+  db.exec(`UPDATE orders SET stage = 'delivered', status = CASE WHEN provider IS NULL THEN 'new' ELSE 'paid' END WHERE status = 'delivered'`);
+  db.exec(`UPDATE orders SET stage = 'cancelled', status = CASE WHEN provider IS NULL THEN 'new' ELSE 'paid' END WHERE status = 'cancelled'`);
   return db;
 }
 

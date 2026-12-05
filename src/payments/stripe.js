@@ -1,4 +1,5 @@
 'use strict';
+const { withSize } = require('../sizes');
 /**
  * Модуль оплаты Stripe (Checkout Sessions, без SDK — обычный REST).
  * Документация: https://docs.stripe.com/api/checkout/sessions
@@ -56,9 +57,9 @@ function makeStripe(cfg) {
       f.set(`line_items[${i}][quantity]`, String(it.qty));
       f.set(`line_items[${i}][price_data][currency]`, c.currency);
       f.set(`line_items[${i}][price_data][unit_amount]`, String(it.priceTetri));
-      f.set(`line_items[${i}][price_data][product_data][name]`, clean((it.name && (it.name[order.lang] || it.name.en || it.name.ru || it.name.ka)) || 'Item ' + it.id, 120));
+      f.set(`line_items[${i}][price_data][product_data][name]`, clean(withSize((it.name && (it.name[order.lang] || it.name.en || it.name.ru || it.name.ka)) || 'Item ' + it.id, it.size, order.lang, it.fit), 120));
     });
-    const res = await call('POST', '/v1/checkout/sessions', f, { 'Idempotency-Key': 'guldgomi-' + order.id });
+    const res = await call('POST', '/v1/checkout/sessions', f, { 'Idempotency-Key': 'order-' + order.id });
     if (!res.ok) throw new Error(`Stripe create session: HTTP ${res.status} ${await errorText(res)}`.trim());
     const j = await res.json();
     if (!j.id || !String(j.id).startsWith('cs_') || !isTrustedUrl(j.url, TRUSTED_DOMAINS)) throw new Error('Stripe create session: unexpected response');

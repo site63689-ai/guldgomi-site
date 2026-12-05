@@ -60,7 +60,7 @@ async function setup(envExtra = {}) {
   };
   const cfg = makeConfig(env);
   const db = openDb(':memory:');
-  upsertProducts(db, [{ id: 1, price: 30, name: { ru: 'Мёд', ka: 'თაფლი', en: 'Honey' } }, { id: 2, price: 45.5, name: { ru: 'Каштан', ka: 'წ', en: 'Chestnut' } }]);
+  upsertProducts(db, [{ id: 1, price: 30, name: { ru: 'Сумка', ka: 'ჩანთა', en: 'Bag' } }, { id: 2, price: 45.5, name: { ru: 'Шарф', ka: 'შ', en: 'Scarf' } }]);
   const sent = [];
   const rec = n => (...a) => { sent.push([n, a[0] && a[0].id]); };
   const telegram = { enabled: true, newOrder: rec('new'), paid: rec('paid'), failed: rec('failed'), refunded: rec('refunded'), mismatch: rec('mismatch'), review: rec('review'), chat: rec('chat') };

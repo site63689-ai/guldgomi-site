@@ -55,7 +55,7 @@ async function setup(envExtra = {}) {
   const env = { PUBLIC_BASE_URL: 'https://api.example.com', SITE_URL: 'https://shop.example.com', STRIPE_SECRET_KEY: SK, STRIPE_WEBHOOK_SECRET: WHSEC, STRIPE_API_BASE: stripe.url, TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_ID: 'c', ...envExtra };
   const cfg = makeConfig(env);
   const db = openDb(':memory:');
-  upsertProducts(db, [{ id: 1, price: 30, name: { ru: 'Мёд', ka: 'თაფლი', en: 'Honey' } }, { id: 2, price: 45.5, name: { ru: 'Каштан', ka: 'წ', en: 'Chestnut' } }]);
+  upsertProducts(db, [{ id: 1, price: 30, name: { ru: 'Сумка', ka: 'ჩანთა', en: 'Bag' } }, { id: 2, price: 45.5, name: { ru: 'Шарф', ka: 'შ', en: 'Scarf' } }]);
   const sent = [];
   const rec = n => (...a) => { sent.push([n, a[0] && (a[0].id || a[0])]); };
   const telegram = { enabled: true, newOrder: rec('new'), paid: rec('paid'), failed: rec('failed'), refunded: rec('refunded'), mismatch: rec('mismatch'), review: rec('review'), chat: rec('chat'), send: rec('send') };
@@ -79,7 +79,7 @@ test('Stripe: платёж создаётся по ценам сервера, с
     assert.match(r.redirectUrl, /^https:\/\/checkout\.stripe\.com\/c\/pay\/cs_test_/);
     assert.equal(r.totalTetri, 10550);
     const call = t.stripe.state.calls.find(c => c.method === 'POST');
-    assert.equal(call.headers['idempotency-key'], 'guldgomi-' + r.orderId);
+    assert.equal(call.headers['idempotency-key'], 'order-' + r.orderId);
     const f = new URLSearchParams(call.body);
     assert.equal(f.get('mode'), 'payment');
     assert.equal(f.get('line_items[0][price_data][currency]'), 'gel');
@@ -224,7 +224,13 @@ test('оплаченный онлайн заказ: после оплаты ви
     assert.equal(t.service.admin.setStage(r.orderId, 'confirmed').display, 'confirmed');
     t.service.admin.setStage(r.orderId, 'cancelled');
     assert.equal(t.sent.filter(s => s[0] === 'send').length, 1, 'владельцу уходит напоминание о возврате');
-    assert.equal(t.service.publicOrderStatus(r.orderId, PHONE).display, 'cancelled');
+    assert.equal(t.service.publicOrderStatus(r.orderId, PHONE).display, 'cancelled_refund_pending', 'оплаченный отменённый заказ ждёт ручного возврата');
+    // Админ вернул деньги в кабинете банка и подтверждает возврат на сайте
+    const after = t.service.admin.confirmRefund(r.orderId);
+    assert.equal(after.display, 'cancelled_refunded');
+    assert.ok(after.refundConfirmedAt);
+    assert.equal(t.service.publicOrderStatus(r.orderId, PHONE).display, 'cancelled_refunded');
+    assert.throws(() => t.service.admin.confirmRefund(r.orderId), e => e.status === 409 && e.code === 'refund_not_needed');
   } finally { t.close(); }
 });
 
@@ -271,7 +277,7 @@ test('покупатель подтверждает получение толь�
 test('синхронизация каталога: цены с сайта становятся ценами сервера, лишние товары отключаются', async () => {
   const t = await setup();
   try {
-    const res = t.service.admin.syncProducts([{ id: 1, price: 33.5, name: { ru: 'Мёд', ka: '', en: 'Honey' } }, { id: 3, price: 12, name: { ru: 'Новый', ka: '', en: 'New' } }]);
+    const res = t.service.admin.syncProducts([{ id: 1, price: 33.5, name: { ru: 'Сумка', ka: '', en: 'Bag' } }, { id: 3, price: 12, name: { ru: 'Новый', ka: '', en: 'New' } }]);
     assert.equal(res.count, 2);
     assert.deepEqual(t.service.listProducts().map(p => [p.id, p.priceTetri]), [[1, 3350], [3, 1200]]);
     const r = await t.service.createOrder(order({ method: 'courier', items: [{ id: 1, qty: 2 }, { id: 3, qty: 1 }] }));
@@ -311,7 +317,7 @@ test('диагностика шлюзов: что не хватает, адре�
 });
 
 test('миграция: старая база получает этапы, «delivered» из status переезжает в stage', () => {
-  const file = path.join(os.tmpdir(), 'guldgomi-mig-' + process.pid + '.db');
+  const file = path.join(os.tmpdir(), 'shop-mig-' + process.pid + '.db');
   fs.rmSync(file, { force: true });
   const old = new DatabaseSync(file);
   old.exec(`CREATE TABLE orders (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, customer_name TEXT NOT NULL, phone TEXT NOT NULL, address TEXT NOT NULL, lang TEXT NOT NULL DEFAULT 'ru', items_json TEXT NOT NULL, total_tetri INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'GEL', method TEXT NOT NULL, status TEXT NOT NULL, provider TEXT, provider_payment_id TEXT, paid_at TEXT, note TEXT);`);

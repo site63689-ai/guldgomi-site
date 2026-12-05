@@ -1,10 +1,12 @@
 {
-  "name": "guldgomi-server",
+  "name": "online-store",
   "version": "1.0.0",
   "private": true,
-  "description": "Сервер для Guldgomi Honey: заказы, Telegram, оплата BOG и TBC",
+  "description": "Онлайн-магазин под ключ: витрина (KA/EN/RU), корзина, заказы, оплата (TBC, BOG, Stripe, перевод), ИИ-ассистент, админ-панель",
   "main": "src/server.js",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
